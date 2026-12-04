@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover"/>
+  <meta name="mobile-web-app-capable"                content="yes"/>
+  <meta name="apple-mobile-web-app-capable"          content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title"            content="PhoneWeigh"/>
+  <meta name="theme-color"                           content="#00d4ff"/>
+  <title>PhoneWeigh v5.3.3 — Digital Precision Scale</title>
+  <link rel="manifest"          href="manifest.json?v=5.3.3"/>
+  <link rel="apple-touch-icon"  href="icons/icon.svg"/>
+  <link rel="stylesheet"        href="css/style.css?v=5.3.3"/>
+<style>
+/* ── Precision estimate label (under accuracy bar) ────────── */
+.prec-est{text-align:center;font-family:'Share Tech Mono',monospace;font-size:12px;
+  letter-spacing:1px;color:#555;margin-top:2px;transition:color .4s}
+
+/* ── Accuracy block — tappable for guide ──────────────────── */
+#accuracyBlock{cursor:pointer;-webkit-tap-highlight-color:rgba(201,162,39,.15)}
+
+/* ══ Button Tooltip Overlay ══════════════════════════════════ */
+#btnTooltip{position:fixed;inset:0;z-index:60000;display:flex;align-items:center;
+  justify-content:center;padding:18px}
+.tip-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.88);
+  backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.tip-card{position:relative;background:#1a1a1a;border:2px solid #c9a227;
+  border-radius:16px;padding:20px;max-width:360px;width:100%;
+  box-shadow:0 0 48px rgba(201,162,39,.45),0 20px 60px rgba(0,0,0,.85);
+  animation:tipIn .18s ease-out}
+@keyframes tipIn{from{opacity:0;transform:scale(.9) translateY(16px)}
+                 to  {opacity:1;transform:scale(1) translateY(0)}}
+.tip-header{display:flex;align-items:center;gap:12px;margin-bottom:14px;
+  padding-bottom:12px;border-bottom:1px solid #2a2a2a}
+.tip-icon{font-size:30px;line-height:1;flex-shrink:0}
+.tip-title{flex:1;font-family:'Orbitron',monospace;font-size:13px;font-weight:700;
+  color:#e8c84a;letter-spacing:2px}
+.tip-close{background:#2a2a2a;border:1px solid #444;color:#888;width:30px;height:30px;
+  border-radius:50%;font-size:17px;cursor:pointer;display:flex;align-items:center;
+  justify-content:center;flex-shrink:0;line-height:1}
+.tip-desc{font-size:12px;line-height:1.75;color:#ccc;margin-bottom:12px}
+.tip-tips-label{font-size:8px;letter-spacing:2px;color:#555;margin-bottom:6px}
+.tip-list{margin:0;padding-left:16px;font-size:11px;color:#aaa;line-height:1.9}
+.tip-accuracy{margin-top:12px;padding:8px 12px;background:#0a1a0a;
+  border:1px solid #1a3a1a;border-radius:6px;font-size:10px;
+  color:#39ff14;letter-spacing:1px}
+.tip-footer{margin-top:14px;text-align:center;font-size:8px;
+  letter-spacing:2px;color:#3a3a3a}
+
+/* ══ Accuracy / Setup Guide Overlay ═════════════════════════ */
+.guide-section{margin-bottom:18px}
+.guide-section-title{font-size:9px;letter-spacing:2px;color:#c9a227;
+  margin-bottom:10px;padding-bottom:5px;border-bottom:1px solid #2a2a2a}
+.guide-steps{display:flex;flex-direction:column;gap:6px}
+.guide-step{padding:8px 10px;background:#111;border-left:3px solid #7a5c00;
+  border-radius:0 4px 4px 0;font-size:11px;line-height:1.65;color:#bbb}
+.guide-step strong{color:#e8c84a}
+.guide-table{width:100%;border-collapse:collapse;font-size:11px}
+.guide-table td{padding:5px 8px;border-bottom:1px solid #1a1a1a;color:#aaa;
+  vertical-align:middle}
+.guide-grade{color:#39ff14;font-size:10px;letter-spacing:.5px;text-align:right}
+.guide-note{margin-top:8px;font-size:10px;color:#555;line-height:1.65;font-style:italic}
+.guide-issue{padding:6px 0;border-bottom:1px solid #191919;font-size:11px;
+  color:#888;line-height:1.65}
+.guide-issue strong{color:#e8c84a}
+</style>
+
+<script src="js/versionCheck.js?v=5.3.3"></script>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════
+     SCALE BODY
+════════════════════════════════════════════════════════════ -->
+<div id="app">
+
+  <!-- ── Persistent Corner Reading HUD (Always Displays In Screen Corner) ── -->
+  <div id="stickyCornerBadge" class="sticky-corner-badge" aria-label="Scale Competency and Accuracy Percentile" title="Live Scale Competency & Accuracy Percentile">
+    <span class="sticky-corner-dot"></span>
+    <span id="stickyCornerTitle" class="sticky-corner-title">ACCURACY</span>
+    <span id="stickyCornerPct" class="sticky-corner-pct">—</span>
+    <span id="stickyCornerTier" class="sticky-corner-tier">NOT CALIBRATED</span>
+  </div>
+
+  <!-- ── Header ─────────────────────────────────────────────── -->
+  <div id="header">
+    <div class="brand">
+      <div class="brand-title-wrap">
+        <svg class="brand-scale-icon" viewBox="0 0 24 24" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Digital scale icon">
+          <rect x="3" y="3" width="18" height="3" rx="1.5" fill="url(#brandScaleGold)"/>
+          <rect x="3" y="3" width="18" height="3" rx="1.5" stroke="#f2c86b" stroke-width="0.75"/>
+          <rect x="2" y="7.5" width="20" height="13" rx="3" fill="#141009" stroke="#d4af37" stroke-width="1.2"/>
+          <rect x="5" y="10.5" width="9.5" height="6.5" rx="1" fill="#080602" stroke="#b8860b" stroke-width="0.75"/>
+          <text x="9.75" y="15.2" font-family="'Share Tech Mono', monospace" font-size="4" font-weight="bold" fill="#ffb300" text-anchor="middle">0.0g</text>
+          <circle cx="17.5" cy="12" r="1.3" fill="#d4af37"/>
+          <circle cx="17.5" cy="15.5" r="1.3" fill="#8f4137"/>
+          <rect x="4.5" y="20.5" width="3" height="1.2" rx="0.6" fill="#b8860b"/>
+          <rect x="16.5" y="20.5" width="3" height="1.2" rx="0.6" fill="#b8860b"/>
+          <defs>
+            <linearGradient id="brandScaleGold" x1="3" y1="3" x2="21" y2="6" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#ffe9a3"/>
+              <stop offset="0.5" stop-color="#d4af37"/>
+              <stop offset="1" stop-color="#996b00"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <div class="brand-name">PHONEWEIGH</div>
+      </div>
+      <div class="brand-sub">PRECISION DIGITAL SCALE · SENSOR FUSION</div>
+      <div class="header-cal-wrap">
+        <button id="headerCalBtn" class="header-cal-chip" aria-label="Calibrate Scale at any time" title="Tap to calibrate at any time">⚖️ CAL</button>
+      </div>
+    </div>
+
+    <!-- ── Real-time Accuracy Display (top-right) ──────────── -->
+    <div id="accuracyBlock" class="corner-accuracy-block" aria-label="Scale Competency and Accuracy Percentile">
+      <div class="acc-label">MEASURED ERROR ±</div>
+      <div class="acc-display">
+        <div id="accDigits" class="acc-seg-wrap">—</div>
+        <div class="acc-pct-sign">g</div>
+      </div>
+      <div class="acc-bar-wrap">
+        <div class="acc-bar-fill" id="accBar"></div>
+      </div>
+      <div id="precEst" class="prec-est">0.1g RESOLUTION</div>
+      <div class="header-leds" style="margin-top:4px">
+        <div class="led-group"><span class="led-lbl">PWR</span><div class="led led-off" id="ledPower"></div></div>
+        <div class="led-group"><span class="led-lbl">STB</span><div class="led led-off" id="ledStable"></div></div>
+        <div class="led-group"><span class="led-lbl">MIC</span><div class="led led-off" id="ledAudio"></div></div>
+        <div class="led-group"><span class="led-lbl">CAM</span><div class="led led-off" id="ledCamera"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Display ────────────────────────────────────────────── -->
+  <div id="display-section">
+    <div class="display-window">
+      <!-- ── Corner Competency / Accuracy Percentile HUD (always displayed on LCD) ── -->
+      <div id="lcdCornerHud" class="lcd-corner-hud" aria-label="Scale Competency and Accuracy Percentile">
+        <span class="corner-hud-dot"></span>
+        <span id="lcdCornerLabel" class="corner-hud-label">ACCURACY</span>
+        <span id="lcdCornerPercentile" class="corner-hud-pct">—</span>
+        <span id="lcdCornerTier" class="corner-hud-tier">NOT CALIBRATED</span>
+      </div>
+      <div id="digitDisplay" class="seg-display"></div>
+      <div class="display-unit" id="unitLabel">g</div>
+    </div>
+
+    <!-- Stability bar -->
+    <div id="stabilityBar">
+      <div class="stability-track">
+        <div class="stability-fill" id="stabilityFill"></div>
+      </div>
+      <div class="stability-label" id="stableLabel">READY</div>
+    </div>
+
+    <!-- ── Precision Digital Spirit Level (Bubble Indicator) ────── -->
+    <div id="spiritLevel" class="spirit-level-container" aria-label="Digital Spirit Level" title="Digital Spirit Level — Keep bubble centered for 0.1g accuracy">
+      <div class="spirit-gauge">
+        <div class="spirit-crosshair-h"></div>
+        <div class="spirit-crosshair-v"></div>
+        <div class="spirit-target-ring"></div>
+        <div id="spiritBubble" class="spirit-bubble"></div>
+      </div>
+      <div class="spirit-info">
+        <span class="spirit-badge">SPIRIT LEVEL</span>
+        <span id="spiritAngle" class="spirit-angle">0.0° · LEVEL</span>
+      </div>
+    </div>
+
+    <!-- ── Quick Action Bar (Calibrate Anytime & Quick Tare) ── -->
+    <div id="quickActionBar" class="quick-action-strip">
+      <button id="quickCalBtn" class="btn-quick-cal pulse" aria-label="Calibrate Scale at any time" title="Calibrate scale with reference weight at any time">
+        <span class="btn-quick-icon">⚖️</span> CALIBRATE
+      </button>
+      <button id="quickTareBtn" class="btn-quick-tare" aria-label="Zero Scale" title="Zero / Tare baseline at any time">
+        <span class="btn-quick-icon">🎯</span> ZERO / TARE
+      </button>
+      <button id="quickHistoryBtn" class="btn-quick-history" aria-label="Weighing History" title="View and scroll past measurement history">
+        <span class="btn-quick-icon">📜</span> HISTORY
+      </button>
+      <button id="quickHelpBtn" class="btn-quick-help" aria-label="Setup Guide" title="Accuracy tips and setup instructions">
+        <span class="btn-quick-icon">💡</span> TIPS
+      </button>
+    </div>
+
+    <!-- Reading history scrollable tray -->
+    <div id="readingHistory"></div>
+  </div>
+
+  <!-- ── Status Bar ─────────────────────────────────────────── -->
+  <div id="status-bar">
+    <span id="statusText">IDLE</span>
+    <span id="modeLabel">ULTRA</span>
+    <span id="precisionLabel">σ: —</span>
+    <span id="mlLabel">ML: —</span>
+    <span id="surfaceLabel">SURFACE: —</span>
+    <span id="gradeLabel">GRADE: —</span>
+  </div>
+
+  <!-- ── Calibration Guide ─────────────────────────────────── -->
+  <div id="calGuide" class="cal-guide">
+    <div class="cal-guide-header">
+      <span class="cal-icon">⚖️</span>
+      <span class="cal-title">CALIBRATION REQUIRED</span>
+    </div>
+    <div class="cal-steps">
+      <div class="cal-step" id="calStep1">
+        <span class="step-num">1</span>
+        <span class="step-text">Press CAL button to start</span>
+      </div>
+      <div class="cal-step" id="calStep2">
+        <span class="step-num">2</span>
+        <span class="step-text">Clear the phone & press TARE</span>
+      </div>
+      <div class="cal-step" id="calStep3">
+        <span class="step-num">3</span>
+        <span class="step-text">Place nickel (5g) or known weight</span>
+      </div>
+      <div class="cal-step" id="calStep4">
+        <span class="step-num">4</span>
+        <span class="step-text">Press TARE to save</span>
+      </div>
+    </div>
+    <div class="cal-tip">
+      🎯 ±0.1g Tip: Balance phone across a pen fulcrum (or rest on a soft mouse pad). Calibrate with a nickel (5.0g) or bill (1.0g).
+    </div>
+  </div>
+
+  <!-- ── Surface / Touch Pad ────────────────────────────────── -->
+  <div id="touch-section">
+    <div id="touchPad">
+      <div class="pad-icon">⚖️</div>
+      <div class="pad-label">🎯 WEIGH ZONE (CENTER OBJECT HERE) · 0.1g PRECISION</div>
+
+      <!-- 4 sensor activity bars -->
+      <div class="sensor-bars">
+        <div class="sensor-row">
+          <span class="s-lbl">ACCEL</span>
+          <div class="sensor-track"><div class="sensor-fill" id="accelBar"></div></div>
+        </div>
+        <div class="sensor-row">
+          <span class="s-lbl">AUDIO</span>
+          <div class="sensor-track"><div class="sensor-fill" id="audioBar"></div></div>
+        </div>
+        <div class="sensor-row">
+          <span class="s-lbl">TOUCH</span>
+          <div class="sensor-track"><div class="sensor-fill" id="touchBar"></div></div>
+        </div>
+        <div class="sensor-row">
+          <span class="s-lbl">HAMR</span>
+          <div class="sensor-track"><div class="sensor-fill" id="hammerBar"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Button Panel ───────────────────────────────────────── -->
+  <div id="btn-panel">
+
+    <!-- Row 1: main functions -->
+    <div class="btn-row">
+      <button class="btn" id="btnTare" aria-label="Tare">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#1a0a00" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5"/>
+          <ellipse cx="30" cy="33" rx="3" ry="2" fill="#1a0a00" opacity=".6"/>
+          <rect x="22" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <rect x="28" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <rect x="34" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <path d="M18 18 L14 12 M42 15 L46 10" stroke="#1a0a00" stroke-width="1.5" opacity=".4"/>
+        </svg>
+        <div class="btn-label">TARE</div>
+      </button>
+
+      <button class="btn" id="btnMode" aria-label="Mode">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#1a0a00" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5"/>
+          <ellipse cx="30" cy="33" rx="3" ry="2" fill="#1a0a00" opacity=".6"/>
+          <rect x="22" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <rect x="28" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <rect x="34" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <path d="M16 22 L12 14 M44 16 L49 10" stroke="#1a0a00" stroke-width="1.5" opacity=".4"/>
+        </svg>
+        <div class="btn-label">MODE</div>
+      </button>
+
+      <button class="btn" id="btnUnits" aria-label="Units">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#1a0a00" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5"/>
+          <ellipse cx="30" cy="33" rx="3" ry="2" fill="#1a0a00" opacity=".6"/>
+          <rect x="22" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <rect x="28" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <rect x="34" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+        </svg>
+        <div class="btn-label">UNITS</div>
+      </button>
+    </div>
+
+    <!-- Row 2 -->
+    <div class="btn-row-2">
+      <!-- POWER (red skull) -->
+      <button class="btn" id="btnPower" aria-label="Power">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#1a0000" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5" style="fill:#ff4444"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5" style="fill:#ff4444"/>
+          <ellipse cx="30" cy="33" rx="3" ry="2" fill="#1a0000" opacity=".6"/>
+          <rect x="22" y="38" width="4" height="5" rx="1" fill="#ff4444" opacity=".7"/>
+          <rect x="28" y="38" width="4" height="5" rx="1" fill="#ff4444" opacity=".7"/>
+          <rect x="34" y="38" width="4" height="5" rx="1" fill="#ff4444" opacity=".7"/>
+          <path d="M32 6 L26 18 L30 18 L28 28 L34 16 L30 16 Z" fill="#ff4444" opacity=".6"/>
+        </svg>
+        <div class="btn-label">ON/OFF</div>
+      </button>
+
+      <!-- HOLD -->
+      <button class="btn" id="btnHold" aria-label="Hold">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#1a0a00" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5"/>
+          <ellipse cx="30" cy="33" rx="3" ry="2" fill="#1a0a00" opacity=".6"/>
+          <rect x="22" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <rect x="28" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <rect x="34" y="38" width="4" height="5" rx="1" fill="#c9a227" opacity=".7"/>
+          <rect x="24" y="8" width="5" height="14" rx="2" fill="#c9a227" opacity=".5"/>
+          <rect x="31" y="8" width="5" height="14" rx="2" fill="#c9a227" opacity=".5"/>
+        </svg>
+        <div class="btn-label">HOLD</div>
+      </button>
+
+      <!-- CAL (blue skull) -->
+      <button class="btn" id="btnCal" aria-label="Calibrate">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#00060a" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5" style="fill:#44aaff"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5" style="fill:#44aaff"/>
+          <ellipse cx="30" cy="33" rx="3" ry="2" fill="#00060a" opacity=".6"/>
+          <rect x="22" y="38" width="4" height="5" rx="1" fill="#44aaff" opacity=".7"/>
+          <rect x="28" y="38" width="4" height="5" rx="1" fill="#44aaff" opacity=".7"/>
+          <rect x="34" y="38" width="4" height="5" rx="1" fill="#44aaff" opacity=".7"/>
+          <path d="M30 6 L32 13 L39 11 L35 17 L42 20 L35 23 L39 30 L32 27 L30 34 L28 27 L21 30 L25 23 L18 20 L25 17 L21 11 L28 13 Z" fill="#44aaff" opacity=".35"/>
+        </svg>
+        <div class="btn-label">CAL</div>
+      </button>
+    </div>
+
+    <!-- Bottom row (5 buttons) -->
+    <div class="btn-row-3" style="grid-template-columns: repeat(5, 1fr);">
+      <!-- VERIFY — known-weight accuracy check (green skull) -->
+      <button class="btn btn-verify" id="btnVerify" aria-label="Verify against known weight">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none" style="width:22px;height:22px">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#001a00" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5" style="fill:#39ff14"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5" style="fill:#39ff14"/>
+          <ellipse cx="30" cy="33" rx="3" ry="2" fill="#001a00" opacity=".6"/>
+          <rect x="22" y="38" width="4" height="5" rx="1" fill="#39ff14" opacity=".7"/>
+          <rect x="28" y="38" width="4" height="5" rx="1" fill="#39ff14" opacity=".7"/>
+          <rect x="34" y="38" width="4" height="5" rx="1" fill="#39ff14" opacity=".7"/>
+          <!-- Checkmark detail -->
+          <path d="M20 25 L26 31 L38 19" stroke="#39ff14" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".5"/>
+        </svg>
+        <div class="btn-label">VERIFY</div>
+      </button>
+
+      <!-- HAMMER — vibration exciter -->
+      <button class="btn btn-hammer" id="btnHammer" aria-label="Vibration hammer measure">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none" style="width:22px;height:22px">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#0a0600" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5" style="fill:#ff8c00"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5" style="fill:#ff8c00"/>
+          <ellipse cx="30" cy="33" rx="3" ry="2" fill="#0a0600" opacity=".6"/>
+          <rect x="22" y="38" width="4" height="5" rx="1" fill="#ff8c00" opacity=".7"/>
+          <rect x="28" y="38" width="4" height="5" rx="1" fill="#ff8c00" opacity=".7"/>
+          <rect x="34" y="38" width="4" height="5" rx="1" fill="#ff8c00" opacity=".7"/>
+          <!-- Vibration waves -->
+          <path d="M8 26 Q4 22 8 18 Q12 14 8 10" stroke="#ff8c00" stroke-width="2" fill="none" stroke-linecap="round" opacity=".5"/>
+          <path d="M52 26 Q56 22 52 18 Q48 14 52 10" stroke="#ff8c00" stroke-width="2" fill="none" stroke-linecap="round" opacity=".5"/>
+        </svg>
+        <div class="btn-label">HAMMER</div>
+      </button>
+
+      <!-- PRECISION — high accuracy measurement -->
+      <button class="btn btn-precision" id="btnPrecision" aria-label="High precision measure" title="High Precision Mode">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none" style="width:22px;height:22px">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#001a0a" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5" style="fill:#00ff66"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5" style="fill:#00ff66"/>
+          <!-- Target crosshairs -->
+          <circle cx="30" cy="24" r="10" stroke="#00ff66" stroke-width="1.5" fill="none" opacity=".7"/>
+          <circle cx="30" cy="24" r="4" stroke="#00ff66" stroke-width="1" fill="none" opacity=".7"/>
+          <path d="M30 10 L30 14 M30 34 L30 38 M16 24 L20 24 M40 24 L44 24" stroke="#00ff66" stroke-width="1.5" opacity=".7"/>
+          <rect x="22" y="38" width="4" height="5" rx="1" fill="#00ff66" opacity=".7"/>
+          <rect x="28" y="38" width="4" height="5" rx="1" fill="#00ff66" opacity=".7"/>
+          <rect x="34" y="38" width="4" height="5" rx="1" fill="#00ff66" opacity=".7"/>
+        </svg>
+        <div class="btn-label">PREC</div>
+      </button>
+
+      <button class="btn btn-sm-light" id="btnLight" aria-label="Backlight">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none" style="width:22px;height:22px">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#000616" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5" style="fill:#44aaff"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5" style="fill:#44aaff"/>
+          <path d="M30 4 L30 10 M46 12 L42 16 M52 28 L46 28 M46 44 L42 40 M30 52 L30 46 M14 44 L18 40 M8 28 L14 28 M14 12 L18 16"
+                stroke="#44aaff" stroke-width="2" stroke-linecap="round" opacity=".6"/>
+        </svg>
+        <div class="btn-label">LIGHT</div>
+      </button>
+
+      <!-- STATS button -->
+      <button class="btn btn-stats" id="btnStats" aria-label="Accuracy Report" title="View Accuracy Report">
+        <svg class="skull-icon" viewBox="0 0 60 60" fill="none" style="width:22px;height:22px">
+          <ellipse cx="30" cy="26" rx="20" ry="18" fill="#0a1a0a" opacity=".75"/>
+          <circle class="eye-left"  cx="22" cy="24" r="6.5" style="fill:#e8c84a"/>
+          <circle class="eye-right" cx="38" cy="24" r="6.5" style="fill:#e8c84a"/>
+          <!-- Chart bars -->
+          <rect x="18" y="32" width="4" height="8" rx="1" fill="#e8c84a" opacity=".8"/>
+          <rect x="24" y="28" width="4" height="12" rx="1" fill="#e8c84a" opacity=".8"/>
+          <rect x="30" y="24" width="4" height="16" rx="1" fill="#e8c84a" opacity=".8"/>
+          <rect x="36" y="30" width="4" height="10" rx="1" fill="#e8c84a" opacity=".8"/>
+        </svg>
+        <div class="btn-label">STATS</div>
+      </button>
+    </div>
+
+  </div>
+
+  <!-- ── Footer ─────────────────────────────────────────────── -->
+  <div id="footer">
+    <div class="footer-stack">
+      <div class="footer-text">PHONEWEIGH v5.1 · DIGITAL SCALE · 0.1g RESOLUTION · ACCURACY = YOUR VERIFICATION LEDGER</div>
+      <div class="footer-credit">CREATED BY <span class="credit-name">STEVE B</span> AKA <span class="credit-handle">CODEN809</span></div>
+    </div>
+    <div class="footer-gems">
+      <div class="gem gem-gold"></div>
+      <div class="gem gem-ruby"></div>
+      <div class="gem gem-teal"></div>
+      <div class="gem gem-gold"></div>
+    </div>
+  </div>
+
+</div><!-- #app -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     ONBOARDING MODAL
+════════════════════════════════════════════════════════════ -->
+<div class="overlay" id="onboardModal">
+  <div class="modal-card">
+    <div class="modal-title">PRECISION SETUP</div>
+    <div class="modal-sub">ONE-TIME SETUP FOR THIS PHONE AND SURFACE</div>
+
+    <div class="cal-tip-box">
+      <p class="tip-headline">Use a certified calibration weight if you have one. If not, a nickel (5 g) plus a dollar bill (1 g) is enough to get started.</p>
+      <div class="tip-coins">
+        <div class="tip-coin">💵<br><strong>1.0 g</strong><br><small>Dollar bill</small></div>
+        <div class="tip-coin">🪙<br><strong>2.5 g</strong><br><small>Penny (1983+)</small></div>
+        <div class="tip-coin">🪙<br><strong>5.0 g</strong><br><small>Nickel ★</small></div>
+        <div class="tip-coin">🪙<br><strong>5.67 g</strong><br><small>Quarter</small></div>
+      </div>
+      <p class="tip-note">Known weights only. Avoid worn coins or loose items if you want the tightest calibration.</p>
+    </div>
+
+    <div class="cal-checklist">
+      <div class="cal-checklist-title">ACCURACY CHECKLIST</div>
+      <div class="cal-checklist-item"><span class="cal-checkmark">✓</span><span>Phone flat, face-up, and not tilted.</span></div>
+      <div class="cal-checklist-item"><span class="cal-checkmark">✓</span><span>Use a soft surface: mouse pad, folded cloth, or thick notebook.</span></div>
+      <div class="cal-checklist-item"><span class="cal-checkmark">✓</span><span>Allow sensor access when Safari asks, then keep the phone still.</span></div>
+      <div class="cal-checklist-item"><span class="cal-checkmark">✓</span><span>Verify at least three known weights before trusting tenth-gram results.</span></div>
+    </div>
+
+    <p class="modal-instr">Select the reference you will place on the phone:</p>
+    <div class="cal-weight-list"></div>
+
+    <div class="custom-weight-row">
+      <label for="customWeightInput">GRAMS:</label>
+      <input type="number" id="customWeightInput" min="0.1" max="500" step="0.01"
+             placeholder="0.00" inputmode="decimal"/>
+    </div>
+
+    <div class="surface-tip">
+      <strong>📱 Surface tip:</strong> Place the phone on a mouse-pad, notebook, or folded
+      cloth. The softer the surface, the better the reading.
+    </div>
+
+    <div class="cal-progress-wrap"><div id="calProgress"></div></div>
+
+    <div class="modal-btns modal-btns-accuracy">
+      <button class="modal-btn modal-btn-primary" id="startCalBtn">⚖️ START CALIBRATION</button>
+      <p class="tip-note"><strong>Resolution 0.1g · Accuracy = your calibration result</strong> (typically ±0.5g; see the Verification Ledger). Verify three known weights to establish your measured accuracy on this device and surface.</p>
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     STEP-BY-STEP CALIBRATION OVERLAY
+════════════════════════════════════════════════════════════ -->
+<div class="overlay" id="stepOverlay" style="display:none">
+  <div class="modal-card step-card" style="position:relative">
+    <button id="stepOverlayClose" class="verify-close" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#888;font-size:18px;cursor:pointer" aria-label="Close walkthrough">×</button>
+    <div class="step-title modal-title">CALIBRATION WALKTHROUGH</div>
+    <pre class="step-body"></pre>
+    <div class="cal-progress-wrap" style="margin-top:16px">
+      <div id="calStepProgress" style="height:100%;background:linear-gradient(90deg,#7a5000,#e8c84a);transition:width .2s;border-radius:2px;width:0%"></div>
+    </div>
+    <div id="calSensorStatus" style="font-size:8px;letter-spacing:2px;color:#555;margin-top:8px;text-align:center"></div>
+    <button id="calReadyBtn" class="modal-btn btn-ready"
+            style="display:none;margin-top:14px;width:100%">
+      ✓ I'M READY
+    </button>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     RE-CALIBRATE OVERLAY
+════════════════════════════════════════════════════════════ -->
+<div class="overlay" id="calOverlay" style="display:none">
+  <div class="modal-card cal-modal-card">
+    <div class="modal-header-row">
+      <div class="modal-title">⚖️ PRECISION CALIBRATION</div>
+      <button id="calCloseXBtn" class="verify-close" aria-label="Close calibration">×</button>
+    </div>
+    <div class="modal-sub">CALIBRATE AT ANY TIME · 0.1g RESOLUTION</div>
+    <p class="cal-modal-hint">
+      🎯 Best accuracy: Place phone on a mouse pad, folded cloth, or pen fulcrum. Tap any reference below to calibrate:
+    </p>
+
+    <!-- Reference weight selection chips -->
+    <div id="recalWeightList" class="recal-weight-list"></div>
+
+    <!-- Custom weight input -->
+    <div class="custom-weight-row cal-custom-box">
+      <label for="recalCustomGrams">CUSTOM GRAMS:</label>
+      <input type="number" id="recalCustomGrams" min="0.1" max="500" step="0.01" value="5.00" inputmode="decimal"/>
+      <button type="button" id="recalCustomBtn" class="modal-btn-inline">USE</button>
+    </div>
+
+    <!-- Quick action buttons -->
+    <div class="cal-action-grid">
+      <button class="modal-btn modal-btn-primary" id="calConfirmBtn">⚡ QUICK CAL (5.0g)</button>
+      <button class="modal-btn modal-btn-accent" id="calDirectCurrentBtn">📍 CALIBRATE CURRENT LOAD</button>
+      <button class="modal-btn modal-btn-secondary" id="calGuidedBtn">📖 GUIDED WALKTHROUGH</button>
+      <button class="modal-btn modal-btn-secondary" id="calQuickTareBtn">🎯 ZERO / TARE ONLY</button>
+    </div>
+
+    <!-- Factory reset section -->
+    <div style="margin-top:14px;text-align:center;border-top:1px solid #1e1e1e;padding-top:12px">
+      <button id="calResetBtn" class="modal-btn-link">⚠ FACTORY RESET</button>
+    </div>
+    <div id="calResetConfirm" style="display:none;margin-top:10px">
+      <p style="font-size:8px;color:#ff4444;letter-spacing:1px;line-height:1.8;margin-bottom:10px">
+        This will erase ALL calibration data, readings and ML history.<br>Cannot be undone.
+      </p>
+      <div style="display:flex;gap:8px">
+        <button id="calResetYesBtn" class="modal-btn" style="background:#500;color:#f88;border:1px solid #800;flex:1;font-size:8px">YES, RESET ALL</button>
+        <button id="calResetNoBtn"  class="modal-btn modal-btn-secondary" style="flex:1;font-size:8px">CANCEL</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     REFERENCE WEIGHT VERIFY PANEL (slide-up drawer)
+════════════════════════════════════════════════════════════ -->
+<div id="verifyPanel" class="verify-panel" style="display:none">
+
+  <!-- Header -->
+  <div class="verify-header">
+    <div>
+      <div class="verify-title">VERIFY ACCURACY</div>
+      <div class="verify-sub">MEASURE AGAINST KNOWN WEIGHT</div>
+    </div>
+    <button class="verify-close" id="verifyClose">×</button>
+  </div>
+
+  <!-- Reference weight chips — built by JS -->
+  <div class="verify-chips" id="verifyChips"></div>
+
+  <!-- Live comparison readout -->
+  <div class="verify-readout">
+    <div class="verify-tip" id="verifyTip">← SELECT A REFERENCE WEIGHT ABOVE</div>
+
+    <div class="verify-stats" id="verifyStats" style="display:none">
+      <div class="vstat-row">
+        <span class="vstat-label">EXPECTED</span>
+        <span class="vstat-value" id="vExpected">—</span>
+        <span class="vstat-unit">g</span>
+      </div>
+      <div class="vstat-row">
+        <span class="vstat-label">MEASURED</span>
+        <span class="vstat-value" id="vMeasured">—</span>
+        <span class="vstat-unit">g</span>
+      </div>
+      <div class="vstat-row">
+        <span class="vstat-label">ERROR</span>
+        <span class="vstat-value vstat-small" id="vError">—</span>
+        <span class="vstat-unit" id="vTol"></span>
+      </div>
+      <div class="vstat-row">
+        <span class="vstat-label">RESULT</span>
+        <span class="vstat-pass" id="vPass">···</span>
+      </div>
+    </div>
+
+    <!-- Match accuracy bar -->
+    <div class="verify-acc-bar-wrap" id="vAccBarWrap" style="display:none">
+      <div class="verify-acc-label">
+        <span>MATCH ACCURACY</span>
+        <span id="vAccPct">—%</span>
+      </div>
+      <div class="verify-acc-track">
+        <div class="verify-acc-fill" id="vAccFill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Action buttons -->
+  <div class="verify-btns">
+    <button class="modal-btn modal-btn-primary" id="verifyLockBtn" style="display:none">⭐ LOCK AS REF</button>
+    <button class="modal-btn modal-btn-secondary" id="verifyCloseBtn">CLOSE</button>
+  </div>
+
+</div>
+
+
+<!-- ── PWA Install Banner (All Platforms) ───────────────── -->
+<div id="installBanner">
+  <div class="install-icon">⚖️</div>
+  <div class="install-text">
+    <div class="install-title">📲 INSTALL PHONEWEIGH</div>
+    <div class="install-sub" id="installSubText">One-click install — Desktop icon — Works offline</div>
+    <div class="install-features">
+      <span>✓ 0.1g Resolution</span>
+      <span>✓ No App Store</span>
+      <span>✓ Always Available</span>
+    </div>
+  </div>
+  <div class="install-actions">
+    <button id="installBtn" class="install-button">INSTALL NOW</button>
+    <button id="installDismiss" class="install-x">×</button>
+  </div>
+</div>
+
+<!-- ── Desktop Install Modal ─────────────────────────────── -->
+<div id="desktopInstallModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.9); z-index:10000; align-items:center; justify-content:center; padding:20px;">
+  <div style="background:#161616; border:2px solid var(--gold); border-radius:16px; padding:32px; max-width:420px; text-align:center; box-shadow:0 0 60px rgba(201,162,39,0.3);">
+    <div style="font-size:48px; margin-bottom:16px;">💻</div>
+    <div style="font-size:18px; font-weight:bold; color:var(--gold); letter-spacing:2px; margin-bottom:8px;">INSTALL ON DESKTOP</div>
+    <div style="font-size:12px; color:#888; line-height:1.6; margin-bottom:20px;">
+      Install PhoneWeigh as a desktop app for one-click access.<br>
+      No browser tabs needed — launches like any app!
+    </div>
+    <div style="background:#0a0a0a; border-radius:8px; padding:16px; margin-bottom:20px; text-align:left;">
+      <div style="font-size:11px; color:#666; margin-bottom:12px; letter-spacing:1px;">INSTALL STEPS:</div>
+      <ol style="font-size:12px; color:#ccc; line-height:2; margin:0; padding-left:20px;">
+        <li>Click <strong style="color:var(--gold);">INSTALL NOW</strong> below</li>
+        <li>Click <strong style="color:var(--gold);">Install</strong> in the browser prompt</li>
+        <li>Find <strong style="color:var(--gold);">PhoneWeigh</strong> on your desktop!</li>
+      </ol>
+    </div>
+    <div style="display:flex; gap:12px;">
+      <button id="desktopInstallBtn" style="flex:1; background:linear-gradient(135deg, #9a7000, #e8c84a); color:#000; border:none; padding:14px; border-radius:8px; font-weight:bold; cursor:pointer;">INSTALL NOW</button>
+      <button id="desktopInstallCancel" style="background:#333; color:#999; border:none; padding:14px 24px; border-radius:8px; cursor:pointer;">Later</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── iOS Safari Install Hint ───────────────────────────── -->
+<div id="iosHint">
+  <div style="display:flex; align-items:center; gap:12px;">
+    <span>📲</span>
+    <div>
+      <strong style="color:var(--gold);">INSTALL PHONEWEIGH</strong><br>
+      <small>Tap <strong>Share ⬆</strong> then <strong>Add to Home Screen</strong></small>
+    </div>
+  </div>
+  <button onclick="this.parentElement.style.display='none'" class="ios-close">×</button>
+</div>
+
+<!-- ── Toast ─────────────────────────────────────────────── -->
+<div class="toast" id="toast"></div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     ACCURACY REPORT PANEL
+════════════════════════════════════════════════════════════ -->
+<div id="accuracyPanel" class="verify-panel" style="display:none; max-height: 80vh; overflow-y: auto;">
+  <div class="verify-header">
+    <div>
+      <div class="verify-title">ACCURACY REPORT</div>
+      <div class="verify-sub">ML-ENHANCED CALIBRATION STATUS</div>
+    </div>
+    <button class="verify-close" id="accuracyClose">×</button>
+  </div>
+  
+  <div style="padding: 16px; font-size: 11px; line-height: 1.6;">
+    <!-- Grade Display -->
+    <div style="text-align: center; margin-bottom: 20px; padding: 16px; background: linear-gradient(135deg, #1a1a1a, #0a0a0a); border-radius: 8px; border: 1px solid #333;">
+      <div style="font-size: 10px; color: #888; letter-spacing: 2px; margin-bottom: 8px;">CURRENT GRADE</div>
+      <div id="accGradeDisplay" style="font-size: 48px; font-weight: bold; color: var(--seg-on); text-shadow: 0 0 20px rgba(232,200,74,0.5);">—</div>
+      <div id="accGradeDesc" style="font-size: 12px; color: #aaa; margin-top: 4px;">Calibrate to achieve accuracy</div>
+    </div>
+    
+    <!-- Stats Grid -->
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+      <div style="background: #1a1a1a; padding: 12px; border-radius: 6px;">
+        <div style="color: #666; font-size: 9px; letter-spacing: 1px;">PRECISION</div>
+        <div id="accPrecision" style="color: #e8c84a; font-size: 16px; font-weight: bold;">—</div>
+      </div>
+      <div style="background: #1a1a1a; padding: 12px; border-radius: 6px;">
+        <div style="color: #666; font-size: 9px; letter-spacing: 1px;">SYSTEMATIC ERROR</div>
+        <div id="accSystematic" style="color: #e8c84a; font-size: 16px; font-weight: bold;">—</div>
+      </div>
+      <div style="background: #1a1a1a; padding: 12px; border-radius: 6px;">
+        <div style="color: #666; font-size: 9px; letter-spacing: 1px;">ML SAMPLES</div>
+        <div id="accMLSamples" style="color: #39ff14; font-size: 16px; font-weight: bold;">—</div>
+      </div>
+      <div style="background: #1a1a1a; padding: 12px; border-radius: 6px;">
+        <div style="color: #666; font-size: 9px; letter-spacing: 1px;">VERIFICATIONS</div>
+        <div id="accVerifications" style="color: #44aaff; font-size: 16px; font-weight: bold;">—</div>
+      </div>
+    </div>
+    
+    <!-- Recommendations -->
+    <div id="accRecommendations" style="background: #0a1a0a; border: 1px solid #1a3a1a; border-radius: 6px; padding: 12px; margin-bottom: 16px;">
+      <div style="color: #39ff14; font-size: 10px; letter-spacing: 1px; margin-bottom: 8px;">RECOMMENDATIONS</div>
+      <div id="accRecList" style="color: #aaa;">Complete calibration to receive recommendations</div>
+    </div>
+    
+    <!-- Community Stats -->
+    <div style="background: #0a0f1a; border: 1px solid #1a2a3a; border-radius: 6px; padding: 12px; margin-bottom: 12px;">
+      <div style="color: #44aaff; font-size: 10px; letter-spacing: 1px; margin-bottom: 8px;">🌐 COMMUNITY ACCURACY</div>
+      <div id="accCommunity" style="color:#555;font-size:11px">Loading…</div>
+    </div>
+
+    <!-- Environmental Status -->
+    <div style="background: #1a1a1a; border-radius: 6px; padding: 12px;">
+      <div style="color: #666; font-size: 10px; letter-spacing: 1px; margin-bottom: 8px;">ENVIRONMENTAL STATUS</div>
+      <div id="accEnvStatus" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 10px;">
+        <div>Barometer: <span id="envBaro">—</span></div>
+        <div>Battery: <span id="envBatt">—</span></div>
+        <div>Orientation: <span id="envOrient">—</span></div>
+        <div>Thermal: <span id="envThermal">—</span></div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="verify-btns">
+    <button class="modal-btn modal-btn-primary" id="accExportBtn">📊 EXPORT DATA</button>
+    <button class="modal-btn modal-btn-secondary" id="accCloseBtn">CLOSE</button>
+  </div>
+</div>
+
+<!-- ── Pre-module error trap (catches ES module load failures; must stay a classic script) -->
+<script src="js/errorTrap.js?v=5.3.3"></script>
+
+<!-- ══════════════════════════════════════════════════════════
+     BUTTON TOOLTIP OVERLAY (long-press any button for help)
+═══════════════════════════════════════════════════════════ -->
+<div id="btnTooltip" style="display:none">
+  <div class="tip-backdrop"></div>
+  <div class="tip-card">
+    <div class="tip-header">
+      <span id="tipIcon"  class="tip-icon">⚙️</span>
+      <span id="tipTitle" class="tip-title">BUTTON HELP</span>
+      <button id="tipClose" class="tip-close">×</button>
+    </div>
+    <p id="tipDesc" class="tip-desc"></p>
+    <div class="tip-tips-label">TIPS:</div>
+    <ul id="tipList" class="tip-list"></ul>
+    <div id="tipAccuracy" class="tip-accuracy" style="display:none"></div>
+    <div class="tip-footer">HOLD ANY BUTTON 0.5s FOR HELP · TAP TO DISMISS</div>
+  </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     ACCURACY / SETUP GUIDE OVERLAY
+     Opened by tapping the ACCURACY block in the header.
+═══════════════════════════════════════════════════════════ -->
+<div id="guideOverlay" class="verify-panel" style="display:none; max-height:88vh; overflow-y:auto">
+  <div class="verify-header">
+    <div>
+      <div class="verify-title">MAXIMIZE ACCURACY</div>
+      <div class="verify-sub">SETUP GUIDE · TIPS · REFERENCE WEIGHTS</div>
+    </div>
+    <button class="verify-close" id="guideClose">×</button>
+  </div>
+
+  <div style="padding:16px;font-size:11px;line-height:1.7;color:#ccc">
+
+    <!-- Quick setup checklist -->
+    <div class="guide-section">
+      <div class="guide-section-title">QUICK SETUP FOR BEST RESULTS</div>
+      <div class="guide-steps">
+        <div class="guide-step"><strong>1.</strong> Place phone on a <strong>soft surface</strong> — mouse pad, folded cloth, or thick notebook. <strong>NOT</strong> a hard table.</div>
+        <div class="guide-step"><strong>2.</strong> Phone <strong>face-up, flat, not tilted</strong>. Even 5° of tilt reduces accuracy.</div>
+        <div class="guide-step"><strong>3.</strong> <strong>Not charging</strong> during use. Charging cable adds vibration and thermal drift.</div>
+        <div class="guide-step"><strong>4.</strong> Wait <strong>5 minutes after charging</strong> before measuring — let phone cool to ambient temperature.</div>
+        <div class="guide-step"><strong>5.</strong> Press <strong>CAL</strong> → use a nickel (5.000g) as primary weight, dollar bill (1.00g) as 2nd point.</div>
+        <div class="guide-step"><strong>6.</strong> Press <strong>VERIFY</strong> after each calibration — this trains the accuracy engine over time.</div>
+      </div>
+    </div>
+
+    <div class="guide-section" aria-live="polite">
+      <div class="guide-section-title">AUTOMATIC SENSOR SETUP</div>
+      <div id="cameraSetupStatus" class="guide-note">Turn the scale on once. Camera and microphone setup will run automatically when supported.</div>
+      <button id="cameraRetryBtn" class="modal-btn modal-btn-secondary" type="button" style="width:100%;margin-top:8px">RETRY CAMERA SETUP</button>
+      <div class="guide-note">If the browser asks, choose <strong>Allow</strong>. If access was blocked, open the site permissions from the browser address bar, allow Camera, then tap Retry. The accelerometer scale remains usable without optional sensors.</div>
+    </div>
+
+    <!-- Surface quality -->
+    <div class="guide-section">
+      <div class="guide-section-title">SURFACE QUALITY — BIGGEST FACTOR</div>
+      <table class="guide-table">
+        <tr><td>★★★★</td><td>Foam mouse pad, 5+ layers cloth</td>     <td class="guide-grade" style="color:#00ff66">Excellent</td></tr>
+        <tr><td>★★★☆</td><td>Thick notebook, paperback book</td>       <td class="guide-grade">Good</td></tr>
+        <tr><td>★★☆☆</td><td>Magazine, thin paperback</td>              <td class="guide-grade" style="color:#ffcc00">OK</td></tr>
+        <tr><td>★☆☆☆</td><td>Hard desk, countertop, glass</td>         <td class="guide-grade" style="color:#ff6b00">Poor</td></tr>
+      </table>
+      <div class="guide-note">Physics: the soft surface acts as a spring. Weight compresses it → phone tilts slightly → accelerometer detects the tilt change. Softer surface = more deflection = stronger signal = better accuracy.</div>
+    </div>
+
+    <!-- Reference weights -->
+    <div class="guide-section">
+      <div class="guide-section-title">US REFERENCE WEIGHTS</div>
+      <table class="guide-table">
+        <tr><td>💵 Dollar bill</td>  <td>1.000g ±0.030g</td><td class="guide-grade">Good 2nd point</td></tr>
+        <tr><td>🪙 Penny post-1982</td><td>2.500g ±0.013g</td><td class="guide-grade">Good</td></tr>
+        <tr><td>🪙 Nickel ★</td>     <td>5.000g ±0.008g</td><td class="guide-grade" style="color:#00ff66">Best primary</td></tr>
+        <tr><td>🪙 Dime</td>         <td>2.268g ±0.010g</td><td class="guide-grade">Good</td></tr>
+        <tr><td>🪙 Quarter</td>      <td>5.670g ±0.013g</td><td class="guide-grade">Good</td></tr>
+      </table>
+    </div>
+
+    <!-- Accuracy grades -->
+    <div class="guide-section">
+      <div class="guide-section-title">MEASURED ACCURACY — YOUR VERIFICATION LEDGER</div>
+      <div style="background:#111;padding:10px;border-radius:6px;line-height:1.8;margin-bottom:8px">
+        The only honest accuracy number is <strong style="color:#39ff14">measured</strong>: weigh known reference weights with VERIFY, and the app records each error. Your displayed claim = the <strong style="color:#39ff14">worst error of your last 5 verifies</strong>, rounded up to 0.1g. <strong style="color:#e8c84a">Typically ±0.5g</strong> on a good surface — ±0.1g is possible on one device/surface right after multi-point calibration, but it must be <em>demonstrated</em>, never assumed.
+      </div>
+      <table class="guide-table">
+        <tr><td style="color:#00ff66;font-weight:bold">DEMONSTRATED</td><td>worst verify ≤0.1g</td><td>0.1g performance verified on THIS device + surface</td></tr>
+        <tr><td style="color:#39ff14;font-weight:bold">±0.2g</td><td>worst verify ≤0.2g</td><td>Excellent — 3+ cal points, excellent surface</td></tr>
+        <tr><td style="color:#e8c84a;font-weight:bold">±0.5g</td><td>worst verify ≤0.5g</td><td>Typical — 1–2 cal points, decent surface</td></tr>
+        <tr><td style="color:#ff8c00;font-weight:bold">>±0.5g</td><td>worst verify >0.5g</td><td>Softer surface, more cal points, then re-verify</td></tr>
+        <tr><td style="color:#555">UNVERIFIED</td><td>no verifies yet</td><td>Calibrate, then VERIFY known weights — until then we don't claim a number</td></tr>
+      </table>
+    </div>
+
+    <!-- Accuracy %% explanation -->
+    <div class="guide-section">
+      <div class="guide-section-title">WHAT THE DISPLAY SHOWS</div>
+      <div style="background:#111;padding:10px;border-radius:6px;line-height:1.8">
+        The <strong style="color:#e8c84a">%</strong> is a real-time <strong style="color:#e8c84a">signal quality score</strong> — it rises when you are calibrated and the phone is perfectly still, and drops when the phone moves or is uncalibrated.<br><br>
+        The <strong style="color:#39ff14">±Xg</strong> label under the bar is your <strong style="color:#39ff14">measured accuracy claim</strong> from the Verification Ledger — the worst |error| of your last 5 verifies, rounded up. <strong style="color:#e8c84a">Resolution is 0.1g (display rounding); accuracy is whatever your ledger measures.</strong>
+      </div>
+    </div>
+
+    <!-- Common issues -->
+    <div class="guide-section">
+      <div class="guide-section-title">TROUBLESHOOTING</div>
+      <div class="guide-issue"><strong>Display drifts with nothing on it:</strong> Thermal drift from charging. Unplug and wait 5 min, then re-TARE.</div>
+      <div class="guide-issue"><strong>Won't read below 1g:</strong> Surface too hard. Switch to a mouse pad or folded cloth.</div>
+      <div class="guide-issue"><strong>Accuracy worse than ±0.5g after cal:</strong> Add a second calibration point (use CAL again with a different weight).</div>
+      <div class="guide-issue"><strong>No sensor reading / always 0:</strong> Sensor access denied — check browser/site settings and reload.</div>
+      <div class="guide-issue"><strong>Noisy / jumping display:</strong> External vibration (fan, traffic). Move to a still location or use 0.1g PRECISION mode.</div>
+      <div class="guide-issue"><strong>iOS — no permission prompt:</strong> Open in Safari (not in-app browser). Tap Share → Add to Home Screen.</div>
+    </div>
+
+    <div style="text-align:center;color:#333;font-size:9px;margin-top:8px;letter-spacing:1px">
+      TAP THE ACCURACY DISPLAY IN THE HEADER TO REOPEN THIS GUIDE
+    </div>
+
+    <div style="text-align:center;color:#666;font-size:9px;margin-top:10px;line-height:1.5">
+      PhoneWeigh is intended for lawful, personal, and educational use only.<br>
+      Do not use it for illegal activity or to violate local laws, regulations, or property rules.
+    </div>
+  </div>
+
+  <div class="verify-btns">
+    <button class="modal-btn modal-btn-secondary" id="guideCloseBtn">GOT IT</button>
+  </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     MEASUREMENT HISTORY MODAL (Scrollable)
+═══════════════════════════════════════════════════════════ -->
+<div id="historyOverlay" class="verify-panel" style="display:none; max-height:86vh; overflow-y:auto">
+  <div class="verify-header">
+    <div>
+      <div class="verify-title">MEASUREMENT HISTORY</div>
+      <div class="verify-sub">SCROLLABLE SESSION RECORD</div>
+    </div>
+    <button class="verify-close" id="historyClose">×</button>
+  </div>
+  <div style="padding:16px; font-size:11px; color:#ccc;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <span id="historyCountLabel" style="color:#888; font-family:'Share Tech Mono',monospace;">0 READINGS RECORDED</span>
+      <div style="display:flex; gap:6px;">
+        <button id="historyCopyBtn" class="modal-btn modal-btn-secondary" style="padding:4px 10px; font-size:10px;">📋 COPY</button>
+        <button id="historyClearBtn" class="modal-btn modal-btn-secondary" style="padding:4px 10px; font-size:10px; color:#ff6b6b; border-color:rgba(255,107,107,0.4);">🗑️ CLEAR</button>
+      </div>
+    </div>
+    <div id="historyListContainer" class="history-scroll-list" style="max-height:48vh; overflow-y:auto; -webkit-overflow-scrolling:touch; border:1px solid #222; border-radius:6px; background:#0a0a0a; padding:6px;">
+      <div id="historyEmpty" style="padding:24px; text-align:center; color:#555;">No stable measurements recorded yet.<br><small style="color:#444">Weigh items to automatically log readings here.</small></div>
+      <div id="historyRows"></div>
+    </div>
+  </div>
+  <div class="verify-btns">
+    <button class="modal-btn modal-btn-secondary" id="historyDoneBtn">DONE</button>
+  </div>
+</div>
+
+
+
+<!-- ── Scripts ───────────────────────────────────────────── -->
+<script type="module" src="js/app.js?v=5.3.3"></script>
+
+
+
+</body>
+</html>
