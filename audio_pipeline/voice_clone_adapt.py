@@ -47,8 +47,11 @@ def run_voice_clone(reference_wav: Path, output_dir: Path) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     cloned_path = output_dir / "cloned_voice.wav"
 
-    if TTS_API is None:
+    if TTS_API is None or os.environ.get("VOICE_CLONE_STUB") == "1":
         # Fallback: simply copy the reference (placeholder behavior).
+        # VOICE_CLONE_STUB=1 keeps CI hermetic: the real XTTS-v2 path
+        # downloads a multi-GB model and blocks on an interactive ToS
+        # prompt (input() -> EOFError under CI's non-interactive stdin).
         cloned_path.write_bytes(reference_wav.read_bytes())
         return cloned_path
 

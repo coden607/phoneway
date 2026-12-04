@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +16,11 @@ def test_voice_clone_execution(tmp_path: Path):
     ref.write_bytes(b"RIFF\x00\x00\x00WAVEfmt ")
     instr.write_bytes(b"RIFF\x00\x00\x00WAVEfmt ")
     # Run the voice_clone_adapt script
-    result = subprocess.run([sys.executable, str(SCRIPT), str(ref), str(instr)], cwd=tmp_path, capture_output=True, text=True)
+    # VOICE_CLONE_STUB=1 exercises the pipeline plumbing (paths, metadata)
+    # without downloading the multi-GB XTTS-v2 model or hitting its
+    # interactive ToS prompt, which fails under CI's non-interactive stdin.
+    env = {**os.environ, "VOICE_CLONE_STUB": "1"}
+    result = subprocess.run([sys.executable, str(SCRIPT), str(ref), str(instr)], cwd=tmp_path, capture_output=True, text=True, env=env)
     assert result.returncode == 0, f"Script failed: {result.stderr}"
     # Verify metadata file exists and contains expected keys.
     # process_voice() writes to <work_root>/<ref-stem>/voice_metadata.json and
