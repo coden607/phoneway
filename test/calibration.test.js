@@ -39,7 +39,7 @@ function session({ sigma, deflection, seed = 7 }) {
   feed(30);
   s._tare_in_progress = true; s._tare_started_at = Date.now();
   s._tare_warmup_count = 0; s._tare_xs = []; s._tare_ys = []; s._tare_zs = [];
-  feed(120);
+  feed(200); // 40 warmup + 150 tare samples
   dx = deflection; feed(200);
   const cal = s.calibrate(5, { force: true });
   const out = { cal, scale: s };
@@ -87,20 +87,39 @@ describe('calibration from the settled average', () => {
     expect(r.cal.accuracy).toMatch(/\+\/-/);
   });
 
-  it('forced synthetic calibration still labels a weak signal honestly', () => {
-    // This is a synthetic math fixture, so it explicitly bypasses the production
-    // settled-signal gate while still checking the confidence label.
-    let labelled = 0;
-    for (const seed of SEEDS) {
-      const r = session({ sigma: 0.003, deflection: 0.0005, seed });
-      expect(r.cal.success).toBe(true);
-      expect(r.scale.calibrated).toBe(true);
-      if (r.cal.confidence === 'low' || r.cal.confidence === 'noise') {
-        labelled++;
-        expect(r.cal.accuracy).toMatch(/LOW CONFIDENCE|NOT RELIABLE/);
+  it('still calibrates a weak real-phone deflection so the scale can weigh', () => {
+    const weakError = 'Signal too weak — place on a soft surface (mouse pad) and use a known weight ≥ 5g';
+    // Typical hard-table / real-phone 5 g deflections were all refused at 0.001,
+    // leaving sensitivity at 180 so the display stayed at 0.
+    for (const dx of [0.0002, 0.0005, 0.001]) {
+      store.clear();
+      delete globalThis.window._phonewayCal;
+      const scale = new SimpleScale();
+      scale.baseline = { x: 0, y: 0, z: 9.8 };
+      scale.motionBlocked = false;
+      scale.motionQuality = 1;
+      scale.maDx.reset();
+      scale.maDy.reset();
+      for (let i = 0; i < 100; i++) {
+        scale.maDx.update(dx);
+        scale.maDy.update(0);
       }
+      const cal = scale.calibrate(5, { force: true });
+      expect(cal.success).toBe(true);
+      expect(scale.calibrated).toBe(true);
+      expect(scale.multiCal.getPointCount()).toBeGreaterThan(0);
+      if (dx < 0.0013) expect(cal.warning).toBe(weakError);
+      scale.maDx.reset(); scale.maDy.reset();
+      scale.stabilityCheck.reset(); scale.emaWeight.reset(); scale.displayEma.reset();
+      scale.weightKalman.reset(); scale._robustGramFilter.reset();
+      scale.stableCounter = 0; scale.lastDisplayValue = 0; scale.displayWeight = 0;
+      for (let i = 0; i < 250; i++) {
+        scale.filteredAccel = { x: dx, y: 0, z: 9.8 };
+        scale._process();
+      }
+      expect(scale.displayWeight).toBeGreaterThan(1);
+      expect(Math.abs(scale.displayWeight - 5)).toBeLessThan(1.5);
     }
-    expect(labelled).toBeGreaterThanOrEqual(17);
   });
 
   it('rates a strong signal high confidence and a moderate one at least medium', () => {
